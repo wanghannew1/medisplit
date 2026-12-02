@@ -58,20 +58,18 @@ def extract_unit_name(row2_values):
     return best
 
 
-def extract_year_month(banner_rows, file_name=None):
-    """提取「YYYY年MM月」;找不到返回 ''。
+def extract_year_month(row1_values, file_name=None):
+    """提取「YYYY年MM月」;只在第 1 行(标题行)所有有值格里检索(用户口径)。
 
-    顺序:先扫横幅(第 1、2 行)各格(标题/填报时间),再扫输入文件名兜底。
+    第 1 行没有时,从输入文件名兜底;仍没有返回 ''。
     注意「2026-07-01」这类横杠日期不含「年月」,不会匹配。
     """
-    rows = banner_rows if isinstance(banner_rows, list) else [banner_rows]
-    for row in rows:
-        cells = row if isinstance(row, list) else [row]
-        for v in cells:
-            if v:
-                m = YEAR_MONTH_RE.search(str(v))
-                if m:
-                    return f"{m.group(1)}年{m.group(2)}月"
+    vals = row1_values if isinstance(row1_values, list) else [row1_values]
+    for v in vals:
+        if v:
+            m = YEAR_MONTH_RE.search(str(v))
+            if m:
+                return f"{m.group(1)}年{m.group(2)}月"
     if file_name:
         m = YEAR_MONTH_RE.search(file_name)
         if m:

@@ -535,7 +535,7 @@ class App:
             #    单位名也提取失败时，回退为用户原始文件名——绝不定名“未知名称”
             banner_vals = ensure_2d_list(ws.range((1, 1), (2, last_col)).value)
             name_part = medi.extract_unit_name(banner_vals[1] if len(banner_vals) > 1 else [])
-            year_month = medi.extract_year_month(banner_vals, os.path.basename(file_path))
+            year_month = medi.extract_year_month(banner_vals[0] if banner_vals else [], os.path.basename(file_path))
             if name_part:
                 new_filename = f"{sanitize_filename(name_part)}{year_month}工资表.xlsx"
             else:

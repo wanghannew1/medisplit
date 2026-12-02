@@ -265,18 +265,15 @@ def test_extract_unit_name_name_cell_beats_longer_plain_cell():
     assert extract_unit_name(["名称：XX小学", "这是一个很长很长的其他文字内容"]) == "XX小学"
 
 
-def test_extract_year_month_scans_all_row1_cells():
-    """年月在第一行所有有值格里检索"""
-    assert extract_year_month([["单位A2026年03月工资发放表", None, "备注"]]) == "2026年03月"
-
-
-def test_extract_year_month_from_banner():
-    assert extract_year_month([["吉林大学第二医院B（外联部）2026年07月工资表"]]) == "2026年07月"
+def test_extract_year_month_row1_only():
+    """口径:年月只在第一行所有有值格里找"""
+    assert extract_year_month(["吉林大学第二医院B（外联部）2026年07月工资表"]) == "2026年07月"
+    assert extract_year_month(["单位A2026年03月工资发放表", None, "备注"]) == "2026年03月"
     # 横杠日期无「年月」不匹配
-    assert extract_year_month([["标题"], ["单位名称：X", None, "填报时间：2026-07-01"]]) == ""
+    assert extract_year_month(["标题", "填报时间：2026-07-01"]) == ""
 
 
 def test_extract_year_month_filename_fallback():
-    """表内没有年月时,从输入文件名兜底提取"""
-    assert extract_year_month([[None]], "吉林大学第二医院B（外联部）2026年07月工资表.xlsx") == "2026年07月"
+    """第一行没有年月时,从输入文件名兜底提取"""
+    assert extract_year_month([None], "吉林大学第二医院B（外联部）2026年07月工资表.xlsx") == "2026年07月"
     assert extract_year_month([], "无日期的文件.xlsx") == ""
