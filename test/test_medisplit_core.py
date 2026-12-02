@@ -253,6 +253,23 @@ def test_extract_unit_name_missing_returns_none():
     assert extract_unit_name([]) is None
 
 
+def test_extract_unit_name_plain_cell_fallback():
+    """第二行无「名称」字样:在所有有值格里选最长文本,排除日期/纯数值/标签格"""
+    assert extract_unit_name(["2026-07-14", "吉林大学第二医院B（外联部）"]) == "吉林大学第二医院B（外联部）"
+    assert extract_unit_name(["填报时间：2026-07-14", "某某服务中心", 123]) == "某某服务中心"
+    assert extract_unit_name([4393.2, "长春博众汽车零部件有限责任公司"]) == "长春博众汽车零部件有限责任公司"
+
+
+def test_extract_unit_name_name_cell_beats_longer_plain_cell():
+    """有「名称」格时优先,即使别的格更长"""
+    assert extract_unit_name(["名称：XX小学", "这是一个很长很长的其他文字内容"]) == "XX小学"
+
+
+def test_extract_year_month_scans_all_row1_cells():
+    """年月在第一行所有有值格里检索"""
+    assert extract_year_month([["单位A2026年03月工资发放表", None, "备注"]]) == "2026年03月"
+
+
 def test_extract_year_month_from_banner():
     assert extract_year_month([["吉林大学第二医院B（外联部）2026年07月工资表"]]) == "2026年07月"
     # 横杠日期无「年月」不匹配

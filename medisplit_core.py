@@ -15,12 +15,20 @@ CENT = Decimal("0.01")
 YEAR_MONTH_RE = re.compile(r"(\d{4})年(\d{2})月")
 
 
+_UNIT_NAME_EXCLUDE_RE = re.compile(r"填报|时间|日期|审核|签字|签章|制表|合计|序号|编号|备注|工资表|发放表")
+_DATE_LIKE_RE = re.compile(r"^[\d\s年月日：:./\-]+$")
+
+
 def extract_unit_name(row2_values):
     """从工资表第 2 行(单位名称行)提取单位名;找不到返回 None。
 
-    兼容三种布局(seqprint 同款规则):
-    - 同格:「名称：XXX」「单位名称：XXX」→ 取冒号后内容
-    - 分格:「名称」单独一格,单位名在相邻右格 → 取右邻格(跳过前导冒号)
+    两级检索(第二行所有有值单元格):
+    1. 优先找含「名称」的格(最可靠):
+       - 同格:「名称：XXX」「单位名称：XXX」→ 取冒号后内容
+       - 分格:「名称」单独一格,单位名在相邻右格 → 取右邻格(跳过前导冒号)
+    2. 整行都没有「名称」字样时:在所有有值格中选**最长的文本格**,
+       排除日期样式格(2026-07-14 等)、纯数值格及 填报/时间/审核/签字/制表/
+       合计 等标签格。
     典型布局:口腔医院 B2='名称：吉林大学口腔医院...'、吉林大学A A2='单位名称：吉林大学A...'
     """
     vals = row2_values if isinstance(row2_values, list) else [row2_values]
@@ -37,7 +45,17 @@ def extract_unit_name(row2_values):
                     nv = str(vals[j]).strip().lstrip("：: ")
                     if nv:
                         return nv
-    return None
+    # 第二级:所有有值格里选最长文本(排除日期/纯数值/标签格)
+    best = None
+    for v in vals:
+        if v is None:
+            continue
+        s = str(v).strip()
+        if not s or is_number(v) or _DATE_LIKE_RE.match(s) or _UNIT_NAME_EXCLUDE_RE.search(s):
+            continue
+        if best is None or len(s) > len(best):
+            best = s
+    return best
 
 
 def extract_year_month(banner_rows, file_name=None):
