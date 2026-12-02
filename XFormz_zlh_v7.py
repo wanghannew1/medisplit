@@ -1040,10 +1040,22 @@ class App:
         ws.api.Columns(person_col).Hidden = False
 
         # 显式复制「单位」列格式到新列（用户实测：不同 WPS 版本对 Insert 的
-        # CopyOrigin 支持不一致，个别版本新列会缺边框等格式；
-        # Copy + PasteSpecial(xlPasteFormats=-4122) 行为确定，覆盖引擎差异）
-        ws.api.Columns(unit_col).Copy()
-        ws.api.Columns(person_col).PasteSpecial(-4122)
+        # CopyOrigin 支持不一致，个别版本新列会缺边框等格式）。
+        # 注意：必须逐行复制且跳过合并区——整列复制会把横幅/表头大栏/说明行
+        # 的合并区碎片一起带入剪贴板，整列粘贴格式会破坏全表合并结构
+        # （曾导致输出文件表头错乱）。
+        fmt_start = header_row + 2   # 行5：单位/个人 标签行
+        fmt_end = total_row if total_row else last_row
+        copied = 0
+        for r in range(fmt_start, fmt_end + 1):
+            try:
+                if ws.api.Cells(r, unit_col).MergeCells:
+                    continue  # 源格在合并区内（如说明行整行合并），跳过防破坏
+                ws.api.Cells(r, unit_col).Copy()
+                ws.api.Cells(r, person_col).PasteSpecial(-4122)  # xlPasteFormats
+                copied += 1
+            except Exception:
+                pass
         ws.book.app.api.CutCopyMode = False
 
         # 组合表头「医疗」统一为跨 3 列合并（防不同引擎对合并区内插列行为差异）
