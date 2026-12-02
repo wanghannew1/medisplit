@@ -577,27 +577,25 @@ class App:
                         break
             self.log_insert(f"数据起始行：{data_start_row}，合计行：{table_end_row}")
 
-            # 查找制表人行（用于签名行清空与制表人行处理）
-            maker_row = None
-            for r in range(last_row, max(1, last_row - 5), -1):
-                for c in range(1, last_col + 1):
-                    val = ws.range((r, c)).value
-                    if val and isinstance(val, str) and "制表人：" in val:
-                        maker_row = r
-                        break
-                if maker_row:
-                    break
-            if not maker_row:
-                raise ValueError("未找到“制表人：”行，无法继续处理。")
+            # 查找制表人行（用于签名行清空与制表人行处理）：
+            # 从底部批量读最多 30 行查找（旧版只查 5 行，used_range 虚大或说明行
+            # 较多时会漏找）；找不到不再中断，改为跳过签名行相关处理
+            maker_row = self._find_maker_row(ws, last_row, last_col)
+            if maker_row:
+                self.log_insert(f"制表人行：{maker_row}")
+            else:
+                self.log_insert("提示：未找到“制表人：”行，将跳过签名行相关处理")
 
             # 3. 清空倒数第2、3行
             clear_enabled = config.get("clear_sign_rows", False)
             self.log_insert(f"[配置] clear_sign_rows={clear_enabled}")
-            if clear_enabled:
+            if clear_enabled and maker_row:
                 for clear_row in (maker_row - 1, maker_row - 2):
                     if clear_row >= 1:
                         ws.range((clear_row, 1), (clear_row, last_col)).value = None
                         self.log_insert(f"已清空第{clear_row}行")
+            elif clear_enabled:
+                self.log_insert("提示：无制表人行，跳过签名行清空")
 
             # 4. 真实删除整列（公式引用随删除自动调整，不会引用错列）
             # 模式1直接删除：
@@ -640,21 +638,14 @@ class App:
                     self.log_insert(f"已按删除后的列位恢复合计行及以下数据 {restored} 处")
 
             # 重新确定 maker_row
-            maker_row_updated = None
-            for r in range(last_row, max(1, last_row - 5), -1):
-                for c in range(1, last_col + 1):
-                    val = ws.range((r, c)).value
-                    if val and isinstance(val, str) and "制表人：" in val:
-                        maker_row_updated = r
-                        break
-                if maker_row_updated:
-                    break
+            maker_row_updated = self._find_maker_row(ws, last_row, last_col)
             if maker_row_updated:
                 maker_row = maker_row_updated
 
-            table_end_row = maker_row - 3
-            if table_end_row < header_row:
-                table_end_row = header_row
+            if maker_row:
+                table_end_row = maker_row - 3
+                if table_end_row < header_row:
+                    table_end_row = header_row
 
             # 数据右边界
             data_end_col = 1
@@ -662,8 +653,8 @@ class App:
                 if ws.range((header_row, c)).value is not None:
                     data_end_col = c
 
-            # 二次清空（仅在配置允许时，删除列后行号可能变化）
-            if config.get("clear_sign_rows", False):
+            # 二次清空（仅在配置允许且存在制表人行时，删除列后行号可能变化）
+            if config.get("clear_sign_rows", False) and maker_row:
                 for clear_row in (maker_row - 1, maker_row - 2):
                     if clear_row >= 1:
                         ws.range((clear_row, 1), (clear_row, last_col)).value = None
@@ -741,12 +732,13 @@ class App:
             # 13. 处理"制表人："行（仅当 clear_sign_rows 为 True 时合并清空，否则保留同行的其他签名文字）
             maker_col = None
             maker_val = None
-            for c in range(1, last_col + 1):
-                val = ws.range((maker_row, c)).value
-                if val and isinstance(val, str) and "制表人：" in val:
-                    maker_col = c
-                    maker_val = val
-                    break
+            if maker_row:
+                for c in range(1, last_col + 1):
+                    val = ws.range((maker_row, c)).value
+                    if val and isinstance(val, str) and "制表人：" in val:
+                        maker_col = c
+                        maker_val = val
+                        break
             if maker_col:
                 if config.get("clear_sign_rows", False):
                     for c in range(1, last_col + 1):
@@ -765,6 +757,8 @@ class App:
                 else:
                     ws.range((maker_row, maker_col)).api.HorizontalAlignment = -4152
                     self.log_insert("clear_sign_rows=False，保持制表人行原样，制表人单元格右对齐")
+            else:
+                self.log_insert("提示：未找到制表人行，跳过制表人行对齐处理")
 
             # 14. 文本替换（从配置读取替换规则）
             replacements = config.get("text_replacements", [])
@@ -874,6 +868,28 @@ class App:
                     pass
 
 
+    # ---------- 通用工具（新增，借鉴 approval_feishu 批量读+内存判断模式） ----------
+    @staticmethod
+    def _find_maker_row(ws, last_row, last_col):
+        """查找「制表人：」所在行号；找不到返回 None。
+
+        一次批量读全表值后在内存里自底向上扫描（取最后一次出现），替代旧版
+        「只查底部 5 行」——旧版在 used_range 虚大（尾部有残留格式的空行）或
+        说明行较多时会漏找，导致整表处理中断。找不到返回 None，由调用方决定
+        跳过签名行相关处理而非报错。
+        """
+        if last_row < 1 or last_col < 1:
+            return None
+        vals = ensure_2d_list(ws.range((1, 1), (last_row, last_col)).value)
+        for offset in range(len(vals) - 1, -1, -1):
+            row_vals = vals[offset]
+            if not isinstance(row_vals, list):
+                row_vals = [row_vals]
+            for v in row_vals:
+                if v and isinstance(v, str) and "制表人：" in v:
+                    return offset + 1
+        return None
+
     # ---------- 医保拆分（新增） ----------
     def flatten_formula_cells(self, ws):
         """把全表公式单元格替换为其计算值，四舍五入保留两位小数（ROUND_HALF_UP）。
@@ -971,6 +987,9 @@ class App:
             b = base_values[i] if i < len(base_values) else None
             if not medi.is_number(b):
                 self.log_insert(f"[医保拆分] 第{data_start + i}行医保基数缺失/非数值，长护按 0.00 处理")
+        zero_filled = sum(1 for i, _b, _c in plan if float(orig_values[i]) == 0)
+        if zero_filled:
+            self.log_insert(f"[医保拆分] {zero_filled} 行医疗-单位为0，两列按 0.00 记（不单独计长护）")
 
         # 在「个人」列前插入 1 列：xlToRight=-4161，格式取自右侧（个人列，与原单位列格式一致）
         ws.api.Columns(person_col).Insert(-4161, 1)

@@ -22,6 +22,8 @@
 - 合计行同步重算;右侧列、合并单元格、公式引用随插列自动平移
 - 定位为动态识别(精确匹配 + 单位/个人结构校验),兼容口腔医院、吉林大学A等不同列布局
 - 基数缺失的行长护按 0.00 处理并在日志提示
+- 「医疗-单位」为 0 的行两列各记 0.00(不按基数单独计长护,避免基本列出现负数)
+- 找不到「制表人」行的表格(尾部说明/签字行结构特殊)也能正常处理,只跳过签名行相关修饰
 
 ## 一键运行(Windows,傻瓜式安装)
 
@@ -33,8 +35,9 @@
 若提示禁止运行脚本:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\uv-run.ps1     # 方案A:仅本次绕过
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser   # 方案B:永久放行当前用户
+Unblock-File .\uv-run.ps1     # 方案A(推荐):单独解禁这一个脚本,去掉"网络下载"标记
+powershell -ExecutionPolicy Bypass -File .\uv-run.ps1     # 方案B:仅本次绕过
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser   # 方案C:永久放行当前用户的本地脚本
 ```
 
 手动命令行方式:

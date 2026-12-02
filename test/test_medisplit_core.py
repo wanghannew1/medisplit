@@ -144,6 +144,21 @@ def test_negative_rate_clamped():
     assert basic == Decimal("100.00")
 
 
+def test_zero_orig_zero_fill():
+    """用户决策:原值为0 → 两列各记0.00,不按基数单独计长护(避免负基本)"""
+    basic, care = split_medi_amount(0.0, 4393.2)
+    assert (basic, care) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_plan_with_zero_orig_row():
+    """深部探测实验室场景:一行原值0,一行正常拆分"""
+    plan = build_split_plan([0.0, 846.62], [4393.2, 10995])
+    assert plan == [
+        (0, Decimal("0.00"), Decimal("0.00")),
+        (1, Decimal("835.62"), Decimal("11.00")),
+    ]
+
+
 def test_is_number():
     assert is_number(846.62) and is_number(3) and is_number(" 12.5 ")
     assert not is_number(None) and not is_number("") and not is_number("合计")

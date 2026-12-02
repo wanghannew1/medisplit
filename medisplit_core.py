@@ -96,8 +96,12 @@ def split_medi_amount(orig_value, base_value, rate=LONG_CARE_RATE):
 
     长护 = 医保基数 × rate(rate 为小数,默认 0.001 即 0.1%),ROUND_HALF_UP 到分;
     基数缺失/为 0 时长护记 0.00;基本 = 原值 − 长护,两数之和恒等于原值。
+    例外(用户决策):原值为 0 → 当月无单位医疗缴费,两列各记 0.00,
+    不按基数单独计长护(避免基本列出现负数)。
     """
     orig = Decimal(str(orig_value))
+    if orig == 0:
+        return Decimal("0.00"), Decimal("0.00")
     base = Decimal(str(base_value)) if is_number(base_value) else Decimal("0")
     care = (base * Decimal(str(rate))).quantize(CENT, rounding=ROUND_HALF_UP)
     if care < 0:
