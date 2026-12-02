@@ -1,0 +1,20 @@
+# 虚拟环境
+.venv/
+
+# Python 运行产物
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 打包/运行日志
+error.log
+output.log
+*.log
+
+# 界面配置持久化(每台机器不同,不进版本库)
+xform_config.json
+
+# 工资表为真实人员敏感数据,一律不进版本库
+*.xlsx
+*.xls
+~$*

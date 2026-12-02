@@ -1,0 +1,134 @@
+"""medisplit 纯逻辑核心:表头列定位与医保拆分计算。
+
+不含任何 COM / GUI 依赖,可在任意平台测试;XFormz_zlh_v7.py 在 Windows 上调用。
+
+业务规则:
+- 医疗-单位长护 = 医保基数 × 0.1%(Decimal 四舍五入到分,禁用 float round,
+  避免 10.995 被舍成 10.99)
+- 医疗-单位基本 = 原始医疗-单位 − 医疗-单位长护(逐行拆分,两数之和恒等于原值)
+"""
+from decimal import Decimal, ROUND_HALF_UP
+
+LONG_CARE_RATE = Decimal("0.001")  # 长期护理险比例:医保基数的 0.1%
+CENT = Decimal("0.01")
+
+
+def is_number(val):
+    """判断单元格值是否为数值(含字符串数字);bool 不算数值"""
+    if isinstance(val, bool):
+        return False
+    if isinstance(val, (int, float)):
+        return True
+    if isinstance(val, str):
+        try:
+            float(val.strip())
+            return True
+        except ValueError:
+            return False
+    return False
+
+
+def norm_header(val):
+    """表头文本归一化:去除全部空白(含全角空格),统一全角横线为半角"""
+    if val is None:
+        return ""
+    s = str(val)
+    for ch in ("　", "　", " ", "\t", "\r", "\n"):
+        s = s.replace(ch, "")
+    for ch in ("－", "—", "–"):
+        s = s.replace(ch, "-")
+    return s.strip()
+
+
+def find_medi_columns(header_rows, main_row_idx=0):
+    """在三层表头的二维值表中定位「医保基数」「医疗-单位」「医疗-个人」列。
+
+    header_rows: [主表头行值, 子表头行值, 第三层行值],即工资表第 3/4/5 行;
+                 合并格非左上角单元格为 None(与 xlwings/openpyxl 批量读取一致)。
+    main_row_idx: 主表头(含「医保基数」)在 header_rows 中的下标,默认 0。
+
+    返回 (base_col, unit_col, person_col),1 起列号。
+
+    匹配规则:主表头**精确等于**「医保基数」;子表头**精确等于**「医疗」且其下
+    两层依次为「单位」「个人」。结构校验可排除「公务员医疗补助」(精确匹配不
+    等于「医疗」,且其下无 单位/个人 子格)等相近表头——不可改为子串搜索。
+    找不到抛 ValueError。
+    """
+    def cell(rowvals, col0):
+        v = rowvals[col0] if rowvals and 0 <= col0 < len(rowvals) else None
+        return norm_header(v)
+
+    main = header_rows[main_row_idx] if main_row_idx < len(header_rows) else []
+    sub = header_rows[main_row_idx + 1] if main_row_idx + 1 < len(header_rows) else []
+    third = header_rows[main_row_idx + 2] if main_row_idx + 2 < len(header_rows) else []
+
+    base_col = None
+    for c in range(len(main)):
+        if cell(main, c) == "医保基数":
+            base_col = c + 1
+            break
+    if base_col is None:
+        raise ValueError("未找到「医保基数」列")
+
+    unit_col = None
+    for c in range(len(sub)):
+        if cell(sub, c) == "医疗" and cell(third, c) == "单位" and cell(third, c + 1) == "个人":
+            unit_col = c + 1
+            break
+    if unit_col is None:
+        raise ValueError("未找到「医疗(单位/个人)」表头组")
+    return base_col, unit_col, unit_col + 1
+
+
+def round_cent(value):
+    """四舍五入到分(ROUND_HALF_UP);非数值返回 None。
+
+    用于公式转数值:先取公式缓存计算结果,舍入到两位小数后写回原单元格,
+    消除公式影响,后续删列/插列不再涉及公式引用平移。
+    """
+    if not is_number(value):
+        return None
+    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def split_medi_amount(orig_value, base_value, rate=LONG_CARE_RATE):
+    """拆分单个「医疗-单位」值,返回 (基本, 长护) Decimal。
+
+    长护 = 医保基数 × rate(rate 为小数,默认 0.001 即 0.1%),ROUND_HALF_UP 到分;
+    基数缺失/为 0 时长护记 0.00;基本 = 原值 − 长护,两数之和恒等于原值。
+    """
+    orig = Decimal(str(orig_value))
+    base = Decimal(str(base_value)) if is_number(base_value) else Decimal("0")
+    care = (base * Decimal(str(rate))).quantize(CENT, rounding=ROUND_HALF_UP)
+    if care < 0:
+        care = Decimal("0.00")
+    return orig - care, care
+
+
+def build_split_plan(orig_values, base_values, rate=LONG_CARE_RATE):
+    """逐行拆分。非数值(空行/文本)行跳过,保持原样。
+
+    rate 为长护比例小数(默认 0.001 = 0.1%)。
+    返回 [(下标i, 基本Decimal, 长护Decimal)],i 对应 orig_values 下标。
+    """
+    plan = []
+    for i, orig in enumerate(orig_values):
+        if not is_number(orig):
+            continue
+        base = base_values[i] if base_values and i < len(base_values) else None
+        basic, care = split_medi_amount(orig, base, rate)
+        plan.append((i, basic, care))
+    return plan
+
+
+def split_totals(orig_total, plan):
+    """合计行拆分。长护合计 = 逐行舍入后的 Σ长护(sum-of-rounded);
+    基本合计 = 原合计 − 长护合计(原合计为数值时,保持与原表口径一致);
+    原合计缺失时退化为 Σ基本。返回 (基本合计, 长护合计) Decimal。
+    """
+    care_total = sum((care for _, _, care in plan), Decimal("0")).quantize(CENT)
+    if is_number(orig_total):
+        basic_total = Decimal(str(orig_total)) - care_total
+    else:
+        basic_total = sum((basic for _, basic, _ in plan), Decimal("0")).quantize(CENT)
+    return basic_total, care_total
