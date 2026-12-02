@@ -520,14 +520,14 @@ class App:
             if config.get("medi_split", True):
                 self.flatten_formula_cells(ws)
 
-            # 0. 取消所有隐藏列，并临时设置列宽
-            ws.api.Cells.EntireColumn.Hidden = False
+            # 0. 统一设置列宽（保留隐藏状态，用户决策：原来隐藏的列生成后依然隐藏；
+            #    旧版此处会取消所有隐藏列）
             ws.api.Cells.EntireColumn.ColumnWidth = 9
             ws.used_range
             used = ws.used_range
             last_row = used.last_cell.row
             last_col = used.last_cell.column
-            self.log_insert("已取消所有隐藏列，刷新表格范围")
+            self.log_insert("保留原隐藏列状态，刷新表格范围")
 
             # 1. 基础信息（新文件名）：
             #    单位名从第2行扫描「名称」格（兼容名称与值分格，seqprint 同款）；
@@ -590,6 +590,13 @@ class App:
             # 3. 清空倒数第2、3行
             clear_enabled = config.get("clear_sign_rows", False)
             self.log_insert(f"[配置] clear_sign_rows={clear_enabled}")
+            # 记录有效配置,便于跨机器比对(配置文件 xform_config.json 每台机器独立)
+            self.log_insert(
+                f"[配置] beautify_table={config.get('beautify_table', False)}，"
+                f"medi_split={config.get('medi_split', True)}，"
+                f"长护比例={config.get('medi_rate_pct', 0.1)}%，"
+                f"边距={config.get('left_margin_cm', 1.5)}/{config.get('right_margin_cm', 1.5)}cm"
+            )
             if clear_enabled and maker_row:
                 for clear_row in (maker_row - 1, maker_row - 2):
                     if clear_row >= 1:
