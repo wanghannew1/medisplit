@@ -1039,6 +1039,13 @@ class App:
         ws.api.Columns(person_col).ColumnWidth = ws.api.Columns(unit_col).ColumnWidth
         ws.api.Columns(person_col).Hidden = False
 
+        # 显式复制「单位」列格式到新列（用户实测：不同 WPS 版本对 Insert 的
+        # CopyOrigin 支持不一致，个别版本新列会缺边框等格式；
+        # Copy + PasteSpecial(xlPasteFormats=-4122) 行为确定，覆盖引擎差异）
+        ws.api.Columns(unit_col).Copy()
+        ws.api.Columns(person_col).PasteSpecial(-4122)
+        ws.book.app.api.CutCopyMode = False
+
         # 组合表头「医疗」统一为跨 3 列合并（防不同引擎对合并区内插列行为差异）
         band = ws.range((header_row + 1, unit_col), (header_row + 1, unit_col + 2))
         band.api.UnMerge()
