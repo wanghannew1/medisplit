@@ -520,9 +520,9 @@ class App:
             if config.get("medi_split", True):
                 self.flatten_formula_cells(ws)
 
-            # 0. 统一设置列宽（保留隐藏状态，用户决策：原来隐藏的列生成后依然隐藏；
-            #    旧版此处会取消所有隐藏列）
-            ws.api.Cells.EntireColumn.ColumnWidth = 9
+            # 0. 读表格范围 → 记录隐藏列快照 → 统一设置列宽
+            #    （快照必须在设列宽之前：个别引擎对隐藏列设置列宽会连带取消隐藏；
+            #      用户决策：原来隐藏的列生成后依然隐藏，保存前还会按快照强制恢复）
             ws.used_range
             used = ws.used_range
             last_row = used.last_cell.row
@@ -544,6 +544,9 @@ class App:
                     + "、".join(self.index_to_column_letter(c) for c in hidden_snapshot)
                     + "（处理完成后恢复隐藏）"
                 )
+
+            # 统一设置列宽（在快照之后执行，见上）
+            ws.api.Cells.EntireColumn.ColumnWidth = 9
 
             # 1. 基础信息（新文件名）：
             #    单位名从第2行扫描「名称」格（兼容名称与值分格，seqprint 同款）；
