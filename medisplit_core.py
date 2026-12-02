@@ -189,6 +189,28 @@ def build_split_plan(orig_values, base_values, rate=LONG_CARE_RATE):
     return plan
 
 
+def remap_hidden_columns(hidden_cols, deleted_cols, insert_at):
+    """把处理前的隐藏列号映射到处理后的列号。
+
+    hidden_cols: 处理前隐藏列号列表/集合(1 起)
+    deleted_cols: 处理中被删除的列号(处理前坐标);无删除传空
+    insert_at: 曾在该列位置插入过一列(删除后坐标,即新列占用的列号);无插入传 None
+    返回 {原列号: 新列号};被删除的列不出现在结果中。
+
+    口径:先按删除位移(原列号 - 前方被删列数),再按插入位移(>= 插入点则 +1)。
+    """
+    deleted = set(deleted_cols or [])
+    out = {}
+    for c in sorted(hidden_cols):
+        if c in deleted:
+            continue
+        new_c = c - sum(1 for d in deleted if d < c)
+        if insert_at is not None and new_c >= insert_at:
+            new_c += 1
+        out[c] = new_c
+    return out
+
+
 def split_totals(orig_total, plan):
     """合计行拆分。长护合计 = 逐行舍入后的 Σ长护(sum-of-rounded);
     基本合计 = 原合计 − 长护合计(原合计为数值时,保持与原表口径一致);

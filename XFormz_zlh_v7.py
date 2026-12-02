@@ -529,6 +529,22 @@ class App:
             last_col = used.last_cell.column
             self.log_insert("保留原隐藏列状态，刷新表格范围")
 
+            # 隐藏列快照（按位置，用户决策）：处理结束后按位移映射恢复隐藏。
+            # 不按列名恢复——隐藏列在表头里可能根本没有文字（如部门/职工号槽位）
+            hidden_snapshot = []
+            for c in range(1, last_col + 1):
+                try:
+                    if ws.api.Columns(c).Hidden:
+                        hidden_snapshot.append(c)
+                except Exception:
+                    pass
+            if hidden_snapshot:
+                self.log_insert(
+                    "记录隐藏列："
+                    + "、".join(self.index_to_column_letter(c) for c in hidden_snapshot)
+                    + "（处理完成后恢复隐藏）"
+                )
+
             # 1. 基础信息（新文件名）：
             #    单位名从第2行扫描「名称」格（兼容名称与值分格，seqprint 同款）；
             #    年月先从第1、2行任意格找，找不到再从输入文件名找；
@@ -610,10 +626,12 @@ class App:
             # - 数据行（表头下至合计行以上）：整列连同数据一起彻底消失，不保留
             # - 合计行及以下（table_end_row 及以下）：被删列的值需保留，
             #   删除后按删除后的列位写回原表格，不再追加到表格右侧
+            deleted_cols_final = []  # 实际删除的列（原坐标），供隐藏列恢复映射用
             delete_cols = self.get_columns_to_delete(ws, config, last_col)
             if delete_cols:
                 col_to_delete = set(delete_cols)
                 sorted_deleted = sorted(col_to_delete)
+                deleted_cols_final = sorted_deleted
 
                 # 1) 先收集合计行及以下被删列的值（数据行不收集，随列删除）
                 snapshots = []  # (row, col, val)
@@ -851,8 +869,22 @@ class App:
                             break
 
             # 14.5 医保拆分（新增选项，默认启用）：医疗-单位 → 单位基本 + 单位长护
+            medi_insert_at = None
             if config.get("medi_split", True):
-                self.split_medi_columns(ws, header_row, last_row, last_col, config)
+                medi_insert_at = self.split_medi_columns(ws, header_row, last_row, last_col, config)
+
+            # 14.6 恢复隐藏列（用户决策：输出保持原隐藏状态）
+            # 位置映射：先按删列位移左移，再按插列位移（>= 插入点则右移一格）
+            if hidden_snapshot:
+                mapping = medi.remap_hidden_columns(hidden_snapshot, deleted_cols_final, medi_insert_at)
+                max_col_now = last_col + (1 if medi_insert_at else 0)
+                restored_letters = []
+                for _orig_c, new_c in mapping.items():
+                    if 1 <= new_c <= max_col_now:
+                        ws.api.Columns(new_c).Hidden = True
+                        restored_letters.append(self.index_to_column_letter(new_c))
+                if restored_letters:
+                    self.log_insert("已恢复隐藏列：" + "、".join(restored_letters))
 
             # 15. 保存文件
             if os.path.exists(new_file_path):
@@ -1031,6 +1063,7 @@ class App:
             f"单位基本={self.index_to_column_letter(unit_col)} 列、"
             f"单位长护={self.index_to_column_letter(person_col)} 列"
         )
+        return person_col
 
 
 # ---------- 主入口 ----------

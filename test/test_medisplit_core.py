@@ -17,6 +17,7 @@ from medisplit_core import (
     find_medi_columns,
     is_number,
     norm_header,
+    remap_hidden_columns,
     round_cent,
     split_medi_amount,
     split_totals,
@@ -209,6 +210,35 @@ def test_split_totals_without_orig_total():
 
 def test_default_rate_constant():
     assert LONG_CARE_RATE == Decimal("0.001")
+
+
+# ---------- 隐藏列位移映射 ----------
+
+def test_remap_hidden_no_shifts():
+    """无删列无插列:位置不变"""
+    assert remap_hidden_columns([4, 6], [], None) == {4: 4, 6: 6}
+
+
+def test_remap_hidden_with_deletion():
+    """隐藏列前方有列被删除:左移"""
+    # 删除了第6列(职工号),原第8列 → 7
+    assert remap_hidden_columns([4, 8], [6], None) == {4: 4, 8: 7}
+
+
+def test_remap_hidden_with_insert():
+    """隐藏列在插入点及之后:右移一格"""
+    # 医保拆分在列18前插一列:原18、20 → 19、21
+    assert remap_hidden_columns([4, 18, 20], [], 18) == {4: 4, 18: 19, 20: 21}
+
+
+def test_remap_hidden_deleted_column_dropped():
+    """被删除的隐藏列不再恢复(列已不存在)"""
+    assert remap_hidden_columns([4, 6, 8], [4, 6], None) == {8: 6}
+
+
+def test_remap_hidden_combined_shifts():
+    """先删后插的组合(模拟真实流程):删职工号6,再在18插一列"""
+    assert remap_hidden_columns([4, 8, 11, 20], [6], 17) == {4: 4, 8: 7, 11: 10, 20: 20}
 
 
 # ---------- 公式转数值 ----------
