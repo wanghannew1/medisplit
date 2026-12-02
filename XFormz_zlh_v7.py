@@ -529,21 +529,22 @@ class App:
             last_col = used.last_cell.column
             self.log_insert("已取消所有隐藏列，刷新表格范围")
 
-            # 1. 基础信息（新文件名）
-            row2_colB = ws.range('B2').value
-            name_part = str(row2_colB).replace("名称：", "").strip() if row2_colB else "未知名称"
-            name_part = sanitize_filename(name_part)
-
-            row1_colC = ws.range('C1').value
-            year_month = ""
-            if row1_colC:
-                match = YEAR_MONTH_PATTERN.search(str(row1_colC))
-                if match:
-                    year_month = f"{match.group(1)}年{match.group(2)}月"
-
-            new_filename = f"{name_part}{year_month}工资表.xlsx"
+            # 1. 基础信息（新文件名）：
+            #    单位名从第2行扫描「名称」格（兼容名称与值分格，seqprint 同款）；
+            #    年月先从第1、2行任意格找，找不到再从输入文件名找；
+            #    单位名也提取失败时，回退为用户原始文件名——绝不定名“未知名称”
+            banner_vals = ensure_2d_list(ws.range((1, 1), (2, last_col)).value)
+            name_part = medi.extract_unit_name(banner_vals[1] if len(banner_vals) > 1 else [])
+            year_month = medi.extract_year_month(banner_vals, os.path.basename(file_path))
+            if name_part:
+                new_filename = f"{sanitize_filename(name_part)}{year_month}工资表.xlsx"
+            else:
+                original_stem = os.path.splitext(os.path.basename(file_path))[0]
+                new_filename = f"{sanitize_filename(original_stem)}.xlsx"
+                self.log_insert("提示：未能从表内提取单位名，输出文件沿用原文件名")
             original_dir = os.path.dirname(file_path)
             new_file_path = os.path.join(original_dir, new_filename)
+            self.log_insert(f"输出目录：{original_dir}")
 
             header_row = config["header_row"]
 
@@ -853,9 +854,9 @@ class App:
                 while os.path.exists(f"{base}_{counter}{ext}"):
                     counter += 1
                 new_file_path = f"{base}_{counter}{ext}"
-                self.log_insert(f"文件已存在，另存为：{os.path.basename(new_file_path)}")
+                self.log_insert(f"文件已存在，另存为：{new_file_path}")
             wb.save(new_file_path)
-            self.log_insert(f"处理完成，已保存为：{os.path.basename(new_file_path)}")
+            self.log_insert(f"处理完成，已保存为：{new_file_path}")
 
         except Exception as e:
             self.log_insert(f"处理失败：{str(e)}")

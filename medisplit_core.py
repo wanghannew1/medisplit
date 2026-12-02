@@ -8,9 +8,57 @@
 - 医疗-单位基本 = 原始医疗-单位 − 医疗-单位长护(逐行拆分,两数之和恒等于原值)
 """
 from decimal import Decimal, ROUND_HALF_UP
+import re
 
 LONG_CARE_RATE = Decimal("0.001")  # 长期护理险比例:医保基数的 0.1%
 CENT = Decimal("0.01")
+YEAR_MONTH_RE = re.compile(r"(\d{4})年(\d{2})月")
+
+
+def extract_unit_name(row2_values):
+    """从工资表第 2 行(单位名称行)提取单位名;找不到返回 None。
+
+    兼容三种布局(seqprint 同款规则):
+    - 同格:「名称：XXX」「单位名称：XXX」→ 取冒号后内容
+    - 分格:「名称」单独一格,单位名在相邻右格 → 取右邻格(跳过前导冒号)
+    典型布局:口腔医院 B2='名称：吉林大学口腔医院...'、吉林大学A A2='单位名称：吉林大学A...'
+    """
+    vals = row2_values if isinstance(row2_values, list) else [row2_values]
+    for i, v in enumerate(vals):
+        if v is None:
+            continue
+        s = str(v)
+        if "名称" in s:
+            m = re.search(r"名称[：:]\s*(.*)", s)
+            if m and m.group(1).strip():
+                return m.group(1).strip()
+            for j in (i + 1, i + 2):
+                if 0 <= j < len(vals) and vals[j] is not None:
+                    nv = str(vals[j]).strip().lstrip("：: ")
+                    if nv:
+                        return nv
+    return None
+
+
+def extract_year_month(banner_rows, file_name=None):
+    """提取「YYYY年MM月」;找不到返回 ''。
+
+    顺序:先扫横幅(第 1、2 行)各格(标题/填报时间),再扫输入文件名兜底。
+    注意「2026-07-01」这类横杠日期不含「年月」,不会匹配。
+    """
+    rows = banner_rows if isinstance(banner_rows, list) else [banner_rows]
+    for row in rows:
+        cells = row if isinstance(row, list) else [row]
+        for v in cells:
+            if v:
+                m = YEAR_MONTH_RE.search(str(v))
+                if m:
+                    return f"{m.group(1)}年{m.group(2)}月"
+    if file_name:
+        m = YEAR_MONTH_RE.search(file_name)
+        if m:
+            return f"{m.group(1)}年{m.group(2)}月"
+    return ""
 
 
 def is_number(val):

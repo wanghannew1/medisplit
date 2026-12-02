@@ -12,6 +12,8 @@ from decimal import Decimal
 from medisplit_core import (
     LONG_CARE_RATE,
     build_split_plan,
+    extract_unit_name,
+    extract_year_month,
     find_medi_columns,
     is_number,
     norm_header,
@@ -229,3 +231,35 @@ def test_round_cent_non_numeric_none():
     assert round_cent(None) is None
     assert round_cent("") is None
     assert round_cent("文本") is None
+
+
+# ---------- 单位名 / 年月提取 ----------
+
+def test_extract_unit_name_same_cell():
+    """口腔医院布局:B2='名称：...'"""
+    assert extract_unit_name(["单位", "名称：吉林大学口腔医院", None]) == "吉林大学口腔医院"
+    """吉林大学A布局:A2='单位名称：...'"""
+    assert extract_unit_name(["单位名称：吉林大学A学院", None]) == "吉林大学A学院"
+
+
+def test_extract_unit_name_adjacent_cell():
+    """名称与值分格:「名称」一格,值在右邻格"""
+    assert extract_unit_name(["名称", "吉林大学第二医院B（外联部）"]) == "吉林大学第二医院B（外联部）"
+
+
+def test_extract_unit_name_missing_returns_none():
+    """提取不到返回 None,由调用方回退原始文件名(绝不叫未知名称)"""
+    assert extract_unit_name([None, 202607, ""]) is None
+    assert extract_unit_name([]) is None
+
+
+def test_extract_year_month_from_banner():
+    assert extract_year_month([["吉林大学第二医院B（外联部）2026年07月工资表"]]) == "2026年07月"
+    # 横杠日期无「年月」不匹配
+    assert extract_year_month([["标题"], ["单位名称：X", None, "填报时间：2026-07-01"]]) == ""
+
+
+def test_extract_year_month_filename_fallback():
+    """表内没有年月时,从输入文件名兜底提取"""
+    assert extract_year_month([[None]], "吉林大学第二医院B（外联部）2026年07月工资表.xlsx") == "2026年07月"
+    assert extract_year_month([], "无日期的文件.xlsx") == ""
