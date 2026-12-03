@@ -19,6 +19,7 @@ from medisplit_core import (
     norm_header,
     remap_hidden_columns,
     round_cent,
+    rng_within_merge,
     split_medi_amount,
     split_totals,
 )
@@ -307,3 +308,32 @@ def test_extract_year_month_filename_fallback():
     """第一行没有年月时,从输入文件名兜底提取"""
     assert extract_year_month([None], "吉林大学第二医院B（外联部）2026年07月工资表.xlsx") == "2026年07月"
     assert extract_year_month([], "无日期的文件.xlsx") == ""
+
+
+# ---------- rng_within_merge:子集再合并的守卫判定 ----------
+
+def test_rng_within_merge_exact():
+    """rng 恰为合并区本身:视为在区内,跳过 merge(空操作语义)"""
+    assert rng_within_merge((1, 1, 1, 34), (1, 1, 1, 34)) is True
+
+
+def test_rng_within_merge_subset():
+    """真实案例:A2:G2 ⊂ 既有 A2:N2 合并区(单位名称),必须跳过 merge"""
+    assert rng_within_merge((2, 1, 2, 7), (2, 1, 2, 14)) is True
+
+
+def test_rng_within_merge_not_inside():
+    """跨界/不相干/多区合并:不能跳过,维持原 merge 行为"""
+    # rng 右界超出合并区(A2:AI2 跨 A2:N2 + U2:AI2 两区)
+    assert rng_within_merge((2, 1, 2, 35), (2, 1, 2, 14)) is False
+    # rng 完全在合并区外
+    assert rng_within_merge((2, 15, 2, 20), (2, 1, 2, 14)) is False
+    # 行超出
+    assert rng_within_merge((1, 1, 3, 7), (2, 1, 2, 14)) is False
+
+
+def test_rng_within_merge_none_bounds():
+    """边界读取失败(COM 异常兜底)时不得跳过 merge"""
+    assert rng_within_merge(None, (2, 1, 2, 14)) is False
+    assert rng_within_merge((2, 1, 2, 7), None) is False
+    assert rng_within_merge(None, None) is False

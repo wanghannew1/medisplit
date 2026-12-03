@@ -211,6 +211,23 @@ def remap_hidden_columns(hidden_cols, deleted_cols, insert_at):
     return out
 
 
+def rng_within_merge(rng_bounds, area_bounds):
+    """判断一个区域是否完整落在某个既有合并区内(含恰好重合)。
+
+    rng_bounds / area_bounds 均为 (首行, 首列, 末行, 末列),1 起、闭区间。
+    返回 True 时调用方应跳过 merge 调用、只向合并区左上角写值:
+    部分引擎(不同 WPS 版本)对「子集再合并」会隐式 UnMerge 大区再重建,
+    合并区净结果不变,但会啃掉区域上下边缘的边框(实测:表头上沿线
+    随 A2:N2 合并区整段消失);Excel 对子集合并本就是空操作,跳过与
+    Excel 行为一致。
+    """
+    if not rng_bounds or not area_bounds:
+        return False
+    r1, c1, r2, c2 = rng_bounds
+    a1, b1, a2, b2 = area_bounds
+    return r1 >= a1 and c1 >= b1 and r2 <= a2 and c2 <= b2
+
+
 def split_totals(orig_total, plan):
     """合计行拆分。长护合计 = 逐行舍入后的 Σ长护(sum-of-rounded);
     基本合计 = 原合计 − 长护合计(原合计为数值时,保持与原表口径一致);

@@ -401,6 +401,35 @@ class App:
 
         return list(set(delete_list))
 
+    def _rng_merge_bounds(self, rng):
+        """读取 rng 及其所在合并区的边界 (首行,首列,末行,末列);异常返回 (None, None)"""
+        try:
+            rng_bounds = (rng.row, rng.column, rng.last_row, rng.last_col)
+        except Exception:
+            return None, None
+        try:
+            if not rng.merge_cells:
+                return rng_bounds, None
+            area = rng.merge_area
+            area_bounds = (area.row, area.column, area.last_row, area.last_col)
+        except Exception:
+            return rng_bounds, None
+        return rng_bounds, area_bounds
+
+    def safe_merge_value(self, rng, text):
+        """合并 rng 并写值;若 rng 已完整落在既有合并区内则跳过 merge。
+
+        部分 WPS 版本对「子集再合并」会隐式 UnMerge 大区再重建,合并区净结果
+        不变,但会啃掉区域上下边缘的边框(实测:表头上沿线随 A2:N2 合并区
+        整段消失);Excel 对子集合并本就是空操作,跳过与 Excel 行为一致。
+        """
+        rng_bounds, area_bounds = self._rng_merge_bounds(rng)
+        if medi.rng_within_merge(rng_bounds, area_bounds):
+            rng.merge_area[0, 0].value = text
+        else:
+            rng.merge()
+            rng.value = text
+
     def merge_with_content(self, rng, sep=' '):
         """合并单元格并保留所有非空内容（用 sep 连接）"""
         values = []
@@ -417,8 +446,7 @@ class App:
                 if v is not None and str(v).strip() != '':
                     values.append(str(v).strip())
         merged_text = sep.join(values)
-        rng.merge()
-        rng.value = merged_text
+        self.safe_merge_value(rng, merged_text)
         return merged_text
 
     # ---------- 批量处理 ----------
@@ -776,8 +804,7 @@ class App:
                     if maker_col > 1:
                         content = str(maker_val).strip()
                         merge_range = ws.range((maker_row, 1), (maker_row, maker_col))
-                        merge_range.merge()
-                        merge_range.value = content
+                        self.safe_merge_value(merge_range, content)
                         merge_range.api.HorizontalAlignment = -4152  # 右对齐
                         self.log_insert("制表人内容已向左合并至A列，右对齐")
                     else:
