@@ -228,6 +228,40 @@ def rng_within_merge(rng_bounds, area_bounds):
     return r1 >= a1 and c1 >= b1 and r2 <= a2 and c2 <= b2
 
 
+def compute_merged_anchor_restore(cell_row, cell_col, merge_bounds, deleted_cols):
+    """计算被删列上的合并单元格左上角锚点在删列后的恢复目标列。
+
+    cell_row, cell_col: 当前单元格行列号(1 起)
+    merge_bounds: 所在合并区 (首行, 首列, 末行, 末列)(1 起闭区间); 非合并格传 None
+    deleted_cols: 被删除的列号集合/列表(1 起, 删列前坐标)
+
+    返回删列后的目标列号(1 起); 无需恢复返回 None。
+
+    口径:
+    - 普通单列单元格(merge_bounds is None 或仅跨行不跨列 c1 == c2):
+      返回 None, 随列彻底消失——绝不能把被删列的合计值(如「应纳税所得额」-2578510.64)
+      写回覆盖左移过来的右侧相邻列(如「个人所得税」0.00)。
+    - 横向跨列合并区(c2 > c1), 且 (cell_row, cell_col) 恰为合并区左上角(r1, c1),
+      且删列后该合并区仍有剩余列存活:
+      返回剩余合并区最左列删列后的新列号, 供恢复被 WPS/Excel 清空的合并区文字
+      (如签名行「部长、分管副总签字：」、标题行、合计标签、分组表头)。
+    - 若横向合并区所有列均被删除(无存活列): 返回 None, 不覆盖任何其他列。
+    """
+    if not merge_bounds:
+        return None
+    r1, c1, _r2, c2 = merge_bounds
+    if c2 <= c1 or cell_row != r1 or cell_col != c1:
+        return None
+    deleted = set(deleted_cols or [])
+    if c1 not in deleted:
+        return None
+    surviving = [col for col in range(c1, c2 + 1) if col not in deleted]
+    if not surviving:
+        return None
+    first_surviving = surviving[0]
+    return first_surviving - sum(1 for d in deleted if d < first_surviving)
+
+
 def split_totals(orig_total, plan):
     """合计行拆分。长护合计 = 逐行舍入后的 Σ长护(sum-of-rounded);
     基本合计 = 原合计 − 长护合计(原合计为数值时,保持与原表口径一致);

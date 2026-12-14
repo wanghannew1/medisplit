@@ -653,10 +653,12 @@ class App:
                 self.log_insert("提示：无制表人行，跳过签名行清空")
 
             # 4. 真实删除整列（公式引用随删除自动调整，不会引用错列）
-            # 模式1直接删除：
-            # - 数据行（表头下至合计行以上）：整列连同数据一起彻底消失，不保留
-            # - 合计行及以下（table_end_row 及以下）：被删列的值需保留，
-            #   删除后按删除后的列位写回原表格，不再追加到表格右侧
+            # 删除整列时：
+            # - 被删列的普通单列单元格（含数据行、合计行等）随列一起彻底消失，
+            #   绝不写回相邻列，避免被删列的合计值（如“应纳税所得额”）覆盖右侧列（如“个人所得税”）。
+            # - 仅当被删列恰好是“横跨多列的合并单元格”的左上角锚点，且删除后该合并区仍有剩余列存活时
+            #   （如签名行“部长、分管副总签字：”、标题行、合计标签、分组表头等），
+            #   WPS/Excel 删除最左列会清空合并区文字，因此需先快照并在删列后恢复到剩余合并区的新左上角。
             deleted_cols_final = []  # 实际删除的列（原坐标），供隐藏列恢复映射用
             delete_cols = self.get_columns_to_delete(ws, config, last_col)
             if delete_cols:
@@ -664,13 +666,51 @@ class App:
                 sorted_deleted = sorted(col_to_delete)
                 deleted_cols_final = sorted_deleted
 
-                # 1) 先收集合计行及以下被删列的值（数据行不收集，随列删除）
-                snapshots = []  # (row, col, val)
+                # 按区域分段，便于跳过不含合并单元格的数据区，减少 COM 调用
+                row_segments = []
+                if data_start_row is not None and data_start_row < table_end_row:
+                    if data_start_row > 1:
+                        row_segments.append((1, data_start_row - 1))
+                    row_segments.append((data_start_row, table_end_row - 1))
+                    row_segments.append((table_end_row, last_row))
+                else:
+                    row_segments.append((1, last_row))
+
+                # 1) 快照受影响的跨列合并区左上角锚点值（以及制表人行上未合并的签字文字）
+                merged_snapshots = []  # (row, target_col, val)
+                sign_snapshots = []    # (row, orig_col, val)
                 for c in sorted_deleted:
-                    for r in range(table_end_row, last_row + 1):
-                        val = ws.range((r, c)).value
-                        if val is not None:
-                            snapshots.append((r, c, val))
+                    col_vals = self._read_column_values(ws, 1, last_row, c)
+
+                    for seg_start, seg_end in row_segments:
+                        if seg_start > seg_end:
+                            continue
+                        if ws.range((seg_start, c), (seg_end, c)).api.MergeCells is False:
+                            continue
+                        for r in range(seg_start, seg_end + 1):
+                            val = col_vals[r - 1] if r - 1 < len(col_vals) else None
+                            if val is None or val == "":
+                                continue
+                            rng_api = ws.range((r, c)).api
+                            if rng_api.MergeCells:
+                                area = rng_api.MergeArea
+                                merge_bounds = (
+                                    area.Row,
+                                    area.Column,
+                                    area.Row + area.Rows.Count - 1,
+                                    area.Column + area.Columns.Count - 1,
+                                )
+                                target_col = medi.compute_merged_anchor_restore(
+                                    r, c, merge_bounds, col_to_delete
+                                )
+                                if target_col is not None:
+                                    merged_snapshots.append((merge_bounds[0], target_col, val))
+
+                    if maker_row and 1 <= maker_row <= last_row:
+                        maker_cell_val = col_vals[maker_row - 1] if maker_row - 1 < len(col_vals) else None
+                        if isinstance(maker_cell_val, str) and maker_cell_val.strip():
+                            if not ws.range((maker_row, c)).api.MergeCells:
+                                sign_snapshots.append((maker_row, c, maker_cell_val))
 
                 # 2) 逆序删除整列
                 for col_idx in sorted(col_to_delete, reverse=True):
@@ -684,15 +724,20 @@ class App:
                 last_row = ws.used_range.last_cell.row
                 last_col = ws.used_range.last_cell.column
 
-                # 4) 将合计行及以下的数据写回删除后的对应列，避免跑到表格右侧
+                # 4) 仅恢复跨列合并区剩余部分的新左上角锚点值，不覆盖任何其他列的数据/合计值
                 restored = 0
-                for r, orig_c, val in snapshots:
-                    target_col = orig_c - sum(1 for d in sorted_deleted if d < orig_c)
+                for r, target_col, val in merged_snapshots:
                     if 1 <= target_col <= last_col:
                         self.set_merged_cell_value(ws, r, target_col, val)
                         restored += 1
+                for r, orig_c, val in sign_snapshots:
+                    target_col = min(max(1, orig_c - sum(1 for d in sorted_deleted if d < orig_c)), last_col)
+                    existing = ws.range((r, target_col)).value
+                    if existing is None or str(existing).strip() == "":
+                        self.set_merged_cell_value(ws, r, target_col, val)
+                        restored += 1
                 if restored:
-                    self.log_insert(f"已按删除后的列位恢复合计行及以下数据 {restored} 处")
+                    self.log_insert(f"已恢复受删列影响的合并区/签字栏内容 {restored} 处")
 
             # 重新确定 maker_row
             maker_row_updated = self._find_maker_row(ws, last_row, last_col)

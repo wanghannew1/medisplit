@@ -12,6 +12,7 @@ from decimal import Decimal
 from medisplit_core import (
     LONG_CARE_RATE,
     build_split_plan,
+    compute_merged_anchor_restore,
     extract_unit_name,
     extract_year_month,
     find_medi_columns,
@@ -337,3 +338,39 @@ def test_rng_within_merge_none_bounds():
     assert rng_within_merge(None, (2, 1, 2, 14)) is False
     assert rng_within_merge((2, 1, 2, 7), None) is False
     assert rng_within_merge(None, None) is False
+
+
+# ---------- compute_merged_anchor_restore:删列时跨列合并区锚点恢复 ----------
+
+def test_merged_anchor_restore_plain_cell_not_restored():
+    """真实案例:被删列「应纳税所得额」(35)合计行是普通单列格(-2578510.64),
+    绝不恢复,避免覆盖右邻「个人所得税」(36)原本为 0 的合计值"""
+    assert compute_merged_anchor_restore(190, 35, None, [4, 6, 8, 35]) is None
+
+
+def test_merged_anchor_restore_vertical_only_merge_not_restored():
+    """仅纵向合并(如 AI3:AI5「应纳税所得额」单列表头)随列彻底消失,不恢复"""
+    assert compute_merged_anchor_restore(3, 35, (3, 35, 5, 35), [4, 6, 8, 35]) is None
+
+
+def test_merged_anchor_restore_horizontal_merge_anchor_deleted_with_survivors():
+    """真实案例:签名行 H193:O193(列 8~15)「部长、分管副总签字：」,
+    列 4/6/8/35 被删后剩余列 9~15,新左上角为 9 - 3 = 6"""
+    assert compute_merged_anchor_restore(193, 8, (193, 8, 193, 15), [4, 6, 8, 35]) == 6
+
+
+def test_merged_anchor_restore_horizontal_merge_multiple_leading_cols_deleted():
+    """合并区前两列(8, 9)均被删、列 10~15 存活:新左上角映射到原列 10 左移后的位置"""
+    assert compute_merged_anchor_restore(193, 8, (193, 8, 193, 15), [4, 6, 8, 9, 35]) == 6
+
+
+def test_merged_anchor_restore_horizontal_merge_all_cols_deleted():
+    """合并区所有列(如养老 S4:T4 列 19~20)全被删:无存活列,不恢复(不覆盖右侧「失业」)"""
+    assert compute_merged_anchor_restore(4, 19, (4, 19, 4, 20), [19, 20]) is None
+
+
+def test_merged_anchor_restore_non_anchor_cell_skipped():
+    """合并区非左上角单元格(如 C1:AL1 中间列)跳过,避免重复恢复或误覆盖"""
+    assert compute_merged_anchor_restore(1, 4, (1, 3, 1, 38), [4, 6, 8]) is None
+    assert compute_merged_anchor_restore(193, 9, (193, 8, 193, 15), [8, 9]) is None
+
